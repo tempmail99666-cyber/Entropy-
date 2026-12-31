@@ -1,0 +1,55 @@
+name: Build Entropy Native APK (From ZIP)
+
+on:
+  push:
+    branches: [ main, master ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Find and extract project ZIP
+        id: extract
+        run: |
+          ZIP_FILE=$(ls -t EntropyNativePlayer*.zip *.zip 2>/dev/null | head -n 1)
+          if [ -z "$ZIP_FILE" ]; then
+            echo "Error: No .zip file found in the repository root."
+            exit 1
+          fi
+          echo "Extracting $ZIP_FILE..."
+          rm -rf build_src
+          mkdir -p build_src
+          unzip -q "$ZIP_FILE" -d build_src
+
+          # Locate settings.gradle.kts (handles both flat ZIPs and single-folder ZIPs)
+          PROJECT_DIR=$(dirname "$(find build_src -maxdepth 2 -name 'settings.gradle.kts' | head -n 1)")
+          if [ -z "$PROJECT_DIR" ] || [ "$PROJECT_DIR" = "." ]; then
+            echo "Error: settings.gradle.kts not found inside $ZIP_FILE."
+            exit 1
+          fi
+          echo "project_dir=$PROJECT_DIR" >> "$GITHUB_OUTPUT"
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Build Debug APK
+        working-directory: ${{ steps.extract.outputs.project_dir }}
+        run: gradle assembleDebug --no-daemon
+
+      - name: Upload Installable APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: Entropy-Native-v2-APK
+          path: ${{ steps.extract.outputs.project_dir }}/app/build/outputs/apk/debug/app-debug.apk
